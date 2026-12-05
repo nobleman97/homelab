@@ -38,6 +38,8 @@ data:
         service: http://jellyfin.jellyfin.svc.cluster.local:8096
       - hostname: sonar.osose.xyz
         service: http://sonarr.jellyfin.svc.cluster.local:8989
+      - hostname: radar.osose.xyz
+        service: http://radarr.jellyfin.svc.cluster.local:7878
       - service: http_status:404
 
     metrics: 0.0.0.0:2000

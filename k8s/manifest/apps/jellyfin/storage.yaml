@@ -10,7 +10,7 @@ spec:
   storageClassName: longhorn-retain
   resources:
     requests:
-      storage: 5Gi
+      storage: 3Gi
 ---
 # Media library. Swap this for an NFS PV/PVC if your media lives on a NAS.
 apiVersion: v1
@@ -23,7 +23,7 @@ spec:
   storageClassName: longhorn-retain
   resources:
     requests:
-      storage: 20Gi #200Gi
+      storage: 30Gi #200Gi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -36,7 +36,7 @@ spec:
   storageClassName: longhorn-retain
   resources:
     requests:
-      storage: 2Gi
+      storage: 500Mi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -49,7 +49,7 @@ spec:
   storageClassName: longhorn-retain
   resources:
     requests:
-      storage: 2Gi
+      storage: 500Mi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -62,7 +62,7 @@ spec:
   storageClassName: longhorn-retain
   resources:
     requests:
-      storage: 2Gi
+      storage: 500Mi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -75,4 +75,4 @@ spec:
   storageClassName: longhorn-retain
   resources:
     requests:
-      storage: 2Gi
+      storage: 500Mi
