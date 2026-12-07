@@ -7,6 +7,10 @@ tolerations:
     operator: Exists
     effect: NoSchedule
 
+# Fluent Bit tails its own container log, so at "info" every flush's "HTTP status=200"
+# line got shipped and triggered another flush (~70% of all ingested logs).
+logLevel: warn
+
 config:
   # Tail container logs, excluding noisy system namespaces at the input (cheapest:
   # those files are never read). longhorn-system is intentionally kept.
