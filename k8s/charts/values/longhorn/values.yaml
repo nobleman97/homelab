@@ -1,0 +1,15 @@
+# Longhorn (manual Helm release, not ArgoCD). Apply with:
+#   helm upgrade longhorn longhorn --repo https://charts.longhorn.io --version 1.11.2 \
+#     -n longhorn-system -f k8s/charts/values/longhorn/values.yaml
+
+# CSI sidecars are leader-elected: extra replicas are idle standbys (~185Mi for
+# 12 pods). With 1 replica, a node loss means the sidecar must reschedule before
+# attach/provision resumes elsewhere -- acceptable for this homelab.
+csi:
+  attacherReplicaCount: 1
+  provisionerReplicaCount: 1
+  resizerReplicaCount: 1
+  snapshotterReplicaCount: 1
+
+longhornUI:
+  replicas: 1

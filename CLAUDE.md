@@ -107,7 +107,7 @@ Per `helm list -A` and `kubectl get applications -n argocd`:
 | argo | argo/argo-cd 9.5.4 | argocd | manual Helm, values in `k8s/charts/values/argocd/`. Release name is `argo` (the values file comment says `argocd`) |
 | authentik | goauthentik/authentik 2026.2.3 | apps | manual Helm: `helm upgrade --install authentik goauthentik/authentik --version 2026.2.3 -f values.yaml -n apps` (in values dir) |
 | cert-manager | cert-manager v1.20.2 | cert-manager | manual Helm, values in `k8s/charts/values/cert-manager/` |
-| longhorn | longhorn 1.11.2 | longhorn-system | manual Helm, values in `k8s/charts/values/longhorn/` |
+| longhorn | longhorn 1.11.2 | longhorn-system | manual Helm, values in `k8s/charts/values/longhorn/` (CSI sidecars + UI at 1 replica; upgrade command in values.yaml header) |
 | traefik, traefik-crd | traefik 40.1.5+up40.1.0 | kube-system | bundled with k3s |
 | monitoring | victoria-metrics-k8s-stack 0.79.1 | monitoring | ArgoCD (`k8s/argo-apps/monitoring.yaml`) |
 | victoria-logs | victoria-logs-single 0.13.9 | monitoring | ArgoCD (`k8s/argo-apps/victoria-logs.yaml`) |
