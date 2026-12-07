@@ -21,6 +21,8 @@ config:
         Skip_Long_Lines   On
 
   # Enrich each record with Kubernetes metadata (namespace, pod, container, labels).
+  # Annotations Off: pod annotations (e.g. CNPG's full cnpg.io/podSpec JSON, checksums)
+  # bloated every record; labels are kept for querying.
   filters: |
     [FILTER]
         Name                kubernetes
@@ -29,16 +31,18 @@ config:
         Keep_Log            Off
         K8S-Logging.Parser  On
         K8S-Logging.Exclude On
+        Annotations         Off
 
   # VictoriaLogs http output — per docs.victoriametrics.com/victorialogs/data-ingestion/fluentbit.
-  # Stream fields come from the kubernetes filter metadata added above.
+  # Stream fields come from the kubernetes filter metadata added above; VictoriaLogs
+  # flattens the nested object with dots (kubernetes.pod_name), not underscores.
   outputs: |
     [OUTPUT]
         Name             http
         Match            *
         host             victoria-logs-victoria-logs-single-server.monitoring.svc.cluster.local
         port             9428
-        uri              /insert/jsonline?_stream_fields=stream,kubernetes_namespace_name,kubernetes_pod_name,kubernetes_container_name&_msg_field=log,msg,event&_time_field=date
+        uri              /insert/jsonline?_stream_fields=stream,kubernetes.namespace_name,kubernetes.pod_name,kubernetes.container_name&_msg_field=log,msg,event&_time_field=date
         format           json_lines
         json_date_format iso8601
         compress         gzip

@@ -157,6 +157,8 @@ tolerations:
     operator: Exists
     effect: NoSchedule
 
+logLevel: warn
+
 config:
   inputs: |
     [INPUT]
@@ -176,6 +178,7 @@ config:
         Keep_Log            Off
         K8S-Logging.Parser  On
         K8S-Logging.Exclude On
+        Annotations         Off
 
   # VictoriaLogs http output (per docs.victoriametrics.com/victorialogs/data-ingestion/fluentbit).
   # Stream fields use the k8s metadata added by the filter above.
@@ -185,13 +188,13 @@ config:
         Match            *
         host             victoria-logs-victoria-logs-single-server.monitoring.svc.cluster.local
         port             9428
-        uri              /insert/jsonline?_stream_fields=stream,kubernetes_namespace_name,kubernetes_pod_name,kubernetes_container_name&_msg_field=log&_time_field=date
+        uri              /insert/jsonline?_stream_fields=stream,kubernetes.namespace_name,kubernetes.pod_name,kubernetes.container_name&_msg_field=log&_time_field=date
         format           json_lines
         json_date_format iso8601
         compress         gzip
 ```
 
-> Excluding system namespaces at `Exclude_Path` is cheapest — those files are never read. `longhorn-system` is intentionally **kept** (useful for debugging storage). Stream-field names reflect how the Fluent Bit kubernetes filter flattens metadata; verify against a real ingested line during rollout and adjust if the keys differ.
+> Excluding system namespaces at `Exclude_Path` is cheapest — those files are never read. `longhorn-system` is intentionally **kept** (useful for debugging storage). VictoriaLogs flattens the kubernetes filter's nested metadata with dots (`kubernetes.namespace_name`), so stream fields use dotted names. `Annotations Off` drops pod annotations (CNPG's `cnpg.io/podSpec` alone was ~5MB/day); `logLevel: warn` stops Fluent Bit's per-flush info lines from being shipped back into itself.
 
 ---
 
@@ -269,10 +272,10 @@ Left unspecified to keep Phase 1 focused; spec it as a follow-up once cluster-lo
    kubectl port-forward -n monitoring svc/victoria-logs-victoria-logs-single-server 9428:9428
    # should return lines:
    curl -s 'http://localhost:9428/select/logsql/query' \
-     --data-urlencode 'query=kubernetes_namespace_name:apps' --data-urlencode 'limit=5'
+     --data-urlencode 'query=kubernetes.namespace_name:apps' --data-urlencode 'limit=5'
    # should be EMPTY (excluded):
    curl -s 'http://localhost:9428/select/logsql/query' \
-     --data-urlencode 'query=kubernetes_namespace_name:kube-system' --data-urlencode 'limit=1'
+     --data-urlencode 'query=kubernetes.namespace_name:kube-system' --data-urlencode 'limit=1'
    ```
 5. **Grafana datasource** — in Grafana (`grafana.osose.xyz`) under **Connections → Data sources**, the `VictoriaLogs` datasource is present, **Test** succeeds, and **Explore → VictoriaLogs** returns recent log lines.
 6. **Retention/disk** — after a day, PVC bound on `longhorn-retain`, disk within the 20Gi/7-day budget: `kubectl get pvc -n monitoring`.
