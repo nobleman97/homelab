@@ -16,11 +16,18 @@ vmsingle:
   enabled: true
   spec:
     retentionPeriod: "15d"
-    # Observed p95 949Mi / peak 968Mi
+    # Observed p95 949Mi / peak 1.14Gi at ~128k active series (before the
+    # vmagent drop rules below). Memory scales with active series.
+    # The limit also matters for cache sizing: without one, VM sizes its
+    # caches from the whole node's RAM (~6GB on worker-2).
+    # Request set ahead of observation from an expected ~500-600Mi after the
+    # drop rules; re-check p95 a few days after rollout and tighten.
     resources:
       requests:
         cpu: 100m
-        memory: 1Gi
+        memory: 768Mi
+      limits:
+        memory: 1536Mi
     storage:
       storageClassName: longhorn-retain
       resources:
@@ -37,6 +44,40 @@ vmagent:
         cpu: 50m
         memory: 160Mi
     affinity: *monitoring_affinity
+    # Global drop list, applied to every scraped series before it reaches
+    # vmsingle. Lives here rather than per-scrape so we don't have to copy
+    # the chart's default endpoint blocks (apiserver, grafana, KSM), which
+    # would silently drift on chart upgrades.
+    # Everything dropped here was unreferenced by every VMRule and every
+    # grafana_dashboard ConfigMap as of 2026-12-07 (~128k -> ~49k series).
+    # If a dashboard panel goes empty, check here first.
+    # NOTE: this also sees auto-generated series (up, scrape_*), so never
+    # write a rule that could match those.
+    inlineRelabelConfig:
+      # apiserver: k3s exposes its whole single-process registry (scheduler,
+      # kubelet, kine, ...) on :6443. Keep only apiserver-ish families; the
+      # kubelet copies are scraped (and queried) under job="kubelet".
+      - action: drop
+        if: '{job="apiserver", __name__!~"apiserver_.+|aggregator_.+|process_.+|go_.+|kubernetes_build_info|workqueue_.+|rest_client_requests_total|up|scrape_.+"}'
+      # apiserver: unused high-cardinality histograms/families. Alerts use
+      # apiserver_request_sli_duration_seconds_bucket, which is kept.
+      - action: drop
+        if: '{job="apiserver", __name__=~"apiserver_(request_duration_seconds_bucket|watch_.+|request_body_size_bytes_.+|response_sizes_.+|flowcontrol_.+|admission_.+|storage_.+|cache_.+|resource_.+|longrunning_requests|init_events_total|request_filter_duration_seconds_.+)"}'
+      # kubelet /metrics: control-plane families re-exposed by the k3s
+      # server node, plus unused histograms.
+      - action: drop
+        if: '{job="kubelet", __name__=~"scheduler_.+|kubeproxy_.+|lasso_.+|apiextensions_.+|watch_cache_.+|node_authorizer_.+|authentication_.+|k3s_.+|dra_.+|kine_.+|csi_.+|volume_operation_.+|aggregator_.+|rest_client_(request|response)_size_bytes_bucket|rest_client_rate_limiter_duration_seconds_bucket|kubelet_http_requests_duration_seconds_bucket|kubelet_pod_start_(total|sli)_duration_seconds_bucket|prober_probe_duration_seconds_bucket"}'
+      # kubelet cadvisor: unused per-container series.
+      - action: drop
+        if: '{job="kubelet", __name__=~"container_(tasks_state|memory_failures_total|blkio_device_usage_total|pressure_.+|threads(_max)?|sockets|processes|last_seen|health_state|file_descriptors|ulimits_soft|cpu_load_.+|memory_failcnt|memory_kernel_usage|memory_mapped_file|memory_total_(in)?active_file_bytes|start_time_seconds)"}'
+      # Controller-runtime histograms (vm-operator and others) + Grafana's
+      # internal apiserver/HTTP histograms.
+      - action: drop
+        if: '{__name__=~"workqueue_work_duration_seconds_bucket|controller_runtime_webhook_latency_seconds_bucket|grafana_(http_response_size_bytes_bucket|apiserver_.+|feature_toggles_info|access_.+)"}'
+      # kube-state-metrics: per-object metadata nothing queries.
+      # kube_replicaset_owner, kube_secret_info, kube_configmap_info are used.
+      - action: drop
+        if: '{job="kube-state-metrics", __name__=~"kube_(replicaset_(status_.+|spec_replicas|metadata_generation|created)|pod_tolerations|pod_status_(scheduled|initialized|ready|container_ready)_time|pod_(service_account|scheduler|restart_policy|ips|created)|secret_(type|owner|metadata_resource_version|created)|configmap_(created|metadata_resource_version))"}'
 
 vmalert:
   enabled: true
@@ -86,6 +127,28 @@ kubelet:
     # vs ~960Mi in `kubectl top`). Keep cadvisor, drop resource.
     resources:
       enabled: false
+
+# k3s runs scheduler + controller-manager inside the server process and uses
+# kine/sqlite instead of etcd, so these scrapes never find a target. Leaving
+# them on fires permanent critical KubeSchedulerDown /
+# KubeControllerManagerDown alerts and ships empty dashboards. Disabling them
+# also removes their rules and dashboards.
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
+# Pod veth interfaces made up ~2.8k of ~3.4k node_network_* series. Every
+# chart dashboard already filters them out with device!~"veth...".
+# The first two args are chart 0.79.1's defaults (lists don't merge).
+prometheus-node-exporter:
+  extraArgs:
+    - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+    - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|erofs|sysfs|tracefs)$
+    - --collector.netdev.device-exclude=^veth.*$
+    - --collector.netclass.ignored-devices=^veth.*$
 
 grafana:
   enabled: true
