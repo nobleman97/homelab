@@ -8,14 +8,17 @@ server:
   persistentVolume:
     enabled: true
     storageClassName: longhorn-retain
-    size: 10Gi
-  # Sized from 15 days of this cluster's own VictoriaMetrics history:
-  # p95 557Mi / peak 723Mi. Requests only, by design — memory limits risk
-  # OOMKills and CPU limits cause throttling.
+    # Shrunk from 10Gi on 2026-12-07 (7d of logs compressed to ~170MB).
+    size: 3Gi
+  # Measured 15-day peak: 445Mi RSS / 590Mi working set, but ~70% of ingested
+  # lines were a fluent-bit self-logging loop (being fixed concurrently).
+  # 384Mi is set expecting lower usage after that fix — re-check p95 after a
+  # few days. Requests only, by design — memory limits risk OOMKills and CPU
+  # limits cause throttling.
   resources:
     requests:
       cpu: 50m
-      memory: 640Mi
+      memory: 384Mi
   # Soft affinity: prefer the dedicated monitoring node (label: use=monitoring).
   affinity:
     nodeAffinity:

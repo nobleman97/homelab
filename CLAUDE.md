@@ -158,7 +158,7 @@ ArgoCD and Grafana log in via Authentik OIDC (Grafana: `grafana-admins` → Admi
 - **Query endpoint**: `svc/vmsingle-monitoring-victoria-metrics-k8s-stack` port **8428** in ns `monitoring` (e.g. `kubectl -n monitoring port-forward svc/vmsingle-monitoring-victoria-metrics-k8s-stack 8428`).
 - **Double-counting caveat**: since commit a79dbc0 the kubelet `/metrics/resource` scrape is disabled because it duplicated cadvisor container metrics (every `sum()` read 2x). Data before 2026-11-22 ~18:37 UTC is still doubled — filter `metrics_path="/metrics/cadvisor"` for historical queries.
 - **Series drop list**: vmagent `inlineRelabelConfig` in the stack values drops series no VMRule or dashboard ConfigMap uses (~128k → ~49k active series, 2026-12-07). If a Grafana panel goes empty, check that list first. `kubeScheduler`/`kubeControllerManager`/`kubeEtcd` are disabled: k3s has no separate targets for them (and uses kine, not etcd), so they only produced false `*Down` alerts.
-- **Logs**: `fluent-bit` DaemonSet tails container logs and ships them over HTTP to `victoria-logs-victoria-logs-single-server.monitoring:9428` (7d retention, 10Gi on `longhorn-retain`). Logs are queried through Grafana's VictoriaLogs datasource.
+- **Logs**: `fluent-bit` DaemonSet tails container logs and ships them over HTTP to `victoria-logs-victoria-logs-single-server.monitoring:9428` (7d retention, 3Gi on `longhorn-retain`). Logs are queried through Grafana's VictoriaLogs datasource.
 - Alertmanager config comes from the `alertmanager-config` secret; extra routes in `k8s/manifest/monitoring/alertmanager-routes.yaml`.
 
 ### Storage
