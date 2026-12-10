@@ -6,6 +6,10 @@
 **Impact:** Whole-home DNS outage. Also takes down `k8s-control-plane-01` (102) and `k8s-worker-node-01` (103), which live on the same host.
 **Status:** Root cause identified. **Fix not yet applied.**
 
+> **2026-12-09:** a separate outage of the internet connection to the upstream DNS servers,
+> made worse by cluster DNS lookups leaking to Pi-hole. Not the NIC wedge. See
+> [§ 2026-12-09 — upstream outage and the cluster-DNS leak](#2026-12-09--upstream-outage-and-the-cluster-dns-leak).
+
 ---
 
 ## Summary
@@ -413,3 +417,109 @@ watch -n5 "ethtool -S nic0 | grep -iE 'tx_timeout|error|dropped|discard'"
 
 Success criterion: **zero `Detected Hardware Unit Hang` over 24 hours, and no
 `startall` task on `proxmox` that you did not initiate.**
+
+---
+
+## 2026-12-09 — upstream outage and the cluster-DNS leak
+
+**Diagnosed:** 2026-12-10. **Not the NIC wedge:** the host journal has no
+`Detected Hardware Unit Hang` for this event.
+
+### What happened
+
+From about **03:15 to 12:30 UTC on Dec 9**, Pi-hole got no answers at all from its
+upstream DNS servers (CleanBrowsing, `185.228.168.168` / `185.228.169.168`). LAN
+clients could still reach Pi-hole the whole time, so the break was between Pi-hole
+and the internet. The outage ended when host `proxmox` was hard-reset at about
+12:20 UTC (no clean shutdown in the journal, followed by an fsck repair on boot).
+The logs don't show why upstream was unreachable. The router (192.168.100.1) or the
+ISP are the next places to look if it happens again.
+
+| Hour (UTC) | Forwarded upstream | Upstream replies | `REFUSED` |
+|---|---|---|---|
+| 02:00 (normal) | ~3.4k | ~2.3k | — |
+| 06:00 | ~61k | **0** | ~9.2k |
+| 10:00 | ~61k | **0** | ~9.1k |
+
+FTL.log errors for the window, all side effects of upstream being down:
+
+| Count | Message |
+|---|---|
+| 4,381 | `dnsmasq: Maximum number of concurrent DNS queries reached (max: 150)` |
+| 2,129 | `Connection error (185.228.168.168#53): TCP connection failed (Operation in progress)` |
+| 11 | `Cannot receive UDP DNS reply: Timeout - no response from upstream DNS server` |
+
+### Why the query volume went up 15x
+
+Almost all the load came from **192.168.100.26 (k3s-worker-1)**: about 76k queries an
+hour. CoreDNS runs on that node, so every name CoreDNS can't answer arrives at
+Pi-hole from that node's IP, which in practice means the whole cluster.
+
+The names were in-cluster service names with node search domains appended, e.g.
+`victoria-logs-victoria-logs-single-server.monitoring.svc.cluster.local.local` and
+`….cluster.local.lab.local`. Pods use `ndots:5`. A name with fewer than 5 dots goes
+through every search domain before it is tried as written. The last two search
+domains (`local` and `lab.local`, from the node) aren't cluster zones, so CoreDNS
+forwards those lookups to Pi-hole, which forwards them to CleanBrowsing. Normally
+that costs a few hundred upstream queries a day. During the outage each one failed,
+fluent-bit retried every flush, and the retries filled Pi-hole's 150-query limit.
+
+### Fix: trailing-dot names
+
+A trailing dot (`….svc.cluster.local.`) marks a name as complete, so the resolver
+skips the search list. CoreDNS answers it in one lookup and nothing reaches Pi-hole.
+
+| File | Name | Commit / how |
+|---|---|---|
+| `k8s/charts/values/fluent-bit/values.yaml` | VictoriaLogs output `host` | `bf1e466`, ArgoCD |
+| `k8s/manifest/cloudflared/cloudflared.yaml` | all 8 tunnel routes | `60466eb`, ArgoCD + `rollout restart ds/cloudflared` (no config-checksum annotation) |
+| `k8s/manifest/wordpress/cloudflare.yaml` | `wordpress.wordpress…` route; image pinned `latest` → `2026.11.2` | `60466eb` + next commit, `kubectl apply` + `rollout restart` |
+| `k8s/manifest/wordpress/wordpress.yaml` | `WORDPRESS_DB_HOST` | `60466eb`, `kubectl apply` (Recreate strategy: cognitaid.com down ~8s) |
+
+Before the rollout, `cloudflared tunnel ingress rule` accepted the new routes. After
+it, every public hostname returned the same HTTP status as before, and WordPress
+served its normal page (so its database connection works).
+
+**Result (04:57–05:04 UTC, 2026-12-10):** no leaks from fluent-bit or the main tunnel.
+(Test requests to jellyfin and radarr produced none, but the main tunnel pods already
+had open connections to those origins, so that test needed no DNS lookup and proves
+little.)
+
+**Open item: the WordPress tunnel still leaks.** About one
+`wordpress.wordpress.svc.cluster.local.local` lookup per new connection to
+cognitaid.com, reproduced with test requests. It's the WordPress `cloudflared` pod:
+only `.local` is appended, matching the `search local` on workers 2 and 3 where that
+pod has run (the server and worker-1 have `search lab.local`). WordPress itself runs on
+worker-1 and is not the source. The query is for the name *without* the dot, so
+something in cloudflared's origin path appears to drop it. Pinning the image from
+`:latest` (2026.12.0) to `2026.11.2` did **not** change this. Cause not found yet. The
+volume is low (cached NXDOMAIN at Pi-hole).
+
+Side finding: node search domains differ: workers 2 and 3 have `search local`, the
+server and worker-1 have `search lab.local`.
+
+**Not fixed:** apps still leak external names the same way (`sentry.servarr.com.local`
+~520/day from the *arr apps, `github.com.local`, `grafana.com.local`, …). Those names
+come from inside the apps, so a trailing dot isn't possible. The fix would be
+`dnsConfig.options: ndots: 2` per pod; not worth it at this volume.
+
+**When adding new in-cluster references,** write them as `<svc>.<ns>.svc.cluster.local.`.
+
+### Other Pi-hole log noise
+
+- `Error NTP client: Failed to adjust time ... Insufficient permissions`: a container
+  can't set the clock; it uses the host's, which is synced. Disabled on 2026-12-10
+  with `pihole-FTL --config ntp.sync.active false`.
+- `dnsmasq: no address range available for DHCPv6 request via eth0`: harmless.
+- fluent-bit `Could not contact DNS servers` from 12:28–12:42 UTC on Dec 9: fluent-bit
+  started before CoreDNS after the host reboot. It stopped by itself.
+
+### Checking for leaks
+
+```bash
+# On the Pi-hole container: in-cluster names leaking through search domains (want 0)
+grep -a 'query\[' /var/log/pihole/pihole.log | grep -ac 'cluster\.local\.\(lab\.\)\?local'
+
+# Which names, if any
+grep -a 'query\[A\]' /var/log/pihole/pihole.log | grep -aoE '\S+\.cluster\.local\.(lab\.)?local' | sort | uniq -c | sort -rn
+```
