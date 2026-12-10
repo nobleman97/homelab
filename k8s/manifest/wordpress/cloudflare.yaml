@@ -62,7 +62,7 @@ data:
     credentials-file: /etc/cloudflared/creds/credentials.json
     ingress:
       - hostname: cognitaid.com
-        service: http://wordpress.wordpress.svc.cluster.local:80
+        service: http://wordpress.wordpress.svc.cluster.local.:80
       - service: http_status:404
 
 
