@@ -485,7 +485,7 @@ served its normal page (so its database connection works).
 had open connections to those origins, so that test needed no DNS lookup and proves
 little.)
 
-**Open item: the WordPress tunnel still leaks.** About one
+**Open item (closed 2026-12-10, WordPress decommissioned; see `cognitaid-wordpress-decommission.md`): the WordPress tunnel still leaks.** About one
 `wordpress.wordpress.svc.cluster.local.local` lookup per new connection to
 cognitaid.com, reproduced with test requests. It's the WordPress `cloudflared` pod:
 only `.local` is appended, matching the `search local` on workers 2 and 3 where that

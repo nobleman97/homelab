@@ -91,12 +91,12 @@ k8s/
     ├── auth/           # Authentik outpost Deployment/Service, Traefik ForwardAuth middleware
     ├── cnpg/           # CloudNativePG Cluster + ObjectStores + ScheduledBackup
     ├── monitoring/     # VMAlertmanagerConfig routes, debug PV pod (datadog-agent.yaml is gitignored)
-    ├── wordpress/      # cognitaid.com WordPress + MariaDB + Redis + its own cloudflared (ns wordpress)
+    ├── wordpress/      # DECOMMISSIONED 2026-12-10, kept for reference (see docs/cognitaid-wordpress-decommission.md)
     ├── clusterissuer.yaml
     └── storage-classes.yaml
 ```
 
-Apply manifests with `kubectl apply -f <file>`. Everything under `k8s/manifest/` (including Jellyfin and WordPress) is applied manually, except `k8s/manifest/cloudflared/`, which ArgoCD syncs.
+Apply manifests with `kubectl apply -f <file>`. Everything under `k8s/manifest/` (including Jellyfin) is applied manually, except `k8s/manifest/cloudflared/`, which ArgoCD syncs.
 
 ### Helm releases
 
@@ -150,7 +150,7 @@ The tunnel routes straight to each Service (not through Traefik):
 | jellyfin.osose.xyz | jellyfin.jellyfin | 8096 |
 | sonar.osose.xyz | sonarr.jellyfin | 8989 |
 
-ArgoCD and Grafana log in via Authentik OIDC (Grafana: `grafana-admins` → Admin, else Viewer). WordPress (`cognitaid.com`) uses its own `cloudflared` Deployment in ns `wordpress`; image is `wordpress:php8.5-apache`.
+ArgoCD and Grafana log in via Authentik OIDC (Grafana: `grafana-admins` → Admin, else Viewer). `cognitaid.com` is no longer hosted in the cluster: it moved to Cloudflare Pages (repo `nobleman97/cognitaid-site`) on 2026-12-10, and the `wordpress` namespace was deleted. Don't re-apply `k8s/manifest/wordpress/`.
 
 ### Monitoring & Logging
 
