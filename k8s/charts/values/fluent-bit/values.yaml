@@ -44,7 +44,7 @@ config:
     [OUTPUT]
         Name             http
         Match            *
-        host             victoria-logs-victoria-logs-single-server.monitoring.svc.cluster.local
+        host             victoria-logs-victoria-logs-single-server.monitoring.svc.cluster.local.
         port             9428
         uri              /insert/jsonline?_stream_fields=stream,kubernetes.namespace_name,kubernetes.pod_name,kubernetes.container_name&_msg_field=log,msg,event&_time_field=date
         format           json_lines
