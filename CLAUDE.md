@@ -132,7 +132,8 @@ OIDC login is wired to Authentik (`auth.osose.xyz`); members of the `argocd-admi
 ### Networking & Ingress
 
 - **Ingress controller**: Traefik (bundled with k3s)
-- **TLS**: cert-manager with a `letsencrypt-cloudflare` ClusterIssuer (DNS-01 via Cloudflare API token)
+- **TLS**: Cloudflare terminates TLS at the tunnel; nothing in-cluster uses a public cert. The `letsencrypt-cloudflare` ClusterIssuer (DNS-01, `k8s/manifest/clusterissuer.yaml`) exists but has no consumers.
+- **cert-manager and CNPG**: `Issuer/selfsigned-issuer` in `cnpg-system` issues the `barman-cloud-server`/`-client` certs (90d, auto-renewed) that secure the operator ↔ barman-cloud plugin gRPC link. WAL archiving and backups are currently disabled (see Database), but keep cert-manager running so re-enabling them works.
 - **External access**: Cloudflare tunnel (`cloudflared`) — no ports exposed directly from the cluster
 - **Auth**: Authentik reverse-proxy outpost (`ghcr.io/goauthentik/proxy:2026.2.3`) in namespace `apps`; Traefik `ForwardAuth` middleware (`authentik-forward-auth`). No IngressRoute currently uses it.
 
@@ -179,12 +180,12 @@ Longhorn requires `open-iscsi` + `iscsid` on every node (handled by the Ansible 
 
 - **Cluster** `master-db` in namespace `database` — 1 instance, 20Gi on `longhorn-retain`, requests 200m/640Mi; prefers to avoid `k3s-worker-2` (see `docs/worker-2-nic-failure.md`)
 - **Bootstrap**: recovers from `master-db-backup` → ObjectStore `master-db-store` (S3: `s3://objectstore-199174511003-us-east-1-an`)
-- **WAL archival**: barman-cloud plugin writes to `master-db-store-v2` (`…/v2` path) after recovery; 14d retention
-- **ScheduledBackup** `master-db-daily`: daily at `01:50` UTC
+- **WAL archiving: DISABLED 2026-12-11.** The `plugins:` entry (barman-cloud) is removed from the Cluster, so no WAL is shipped to S3 and the sidecar is gone (`isWALArchiver: false` alone did *not* stop archiving; the entry had to be removed). No PITR past the last archive (~14:10 UTC 2026-12-11). To re-enable, restore the commented `plugins:` block in `cluster.yaml` (`isWALArchiver: true`, `master-db-store-v2`); it restarts the pod.
+- **ScheduledBackup** `master-db-daily`: **suspended** (`suspend: true`, 2026-12-11; was daily `01:50` UTC). Existing backups in S3 are untouched. Remove `suspend` only after re-enabling archiving, since base backups need WAL archiving.
 
 Authentik connects to `master-db-rw.database.svc.cluster.local`, database `authentik`; DB settings come from the `authentik` secret (`authentik.existingSecret`).
 
-The CNPG operator and barman-cloud plugin (ns `cnpg-system`) must be installed before applying `cluster.yaml`.
+The CNPG operator and barman-cloud plugin (ns `cnpg-system`) must be installed before applying `cluster.yaml` (the plugin is still needed for the recovery `externalClusters` source and for re-enabling backups).
 
 ### Authentik
 

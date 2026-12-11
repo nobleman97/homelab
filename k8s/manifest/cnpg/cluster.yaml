@@ -54,11 +54,13 @@ spec:
       cpu: 200m
       memory: 640Mi
 
-  plugins:
-    - name: barman-cloud.cloudnative-pg.io
-      isWALArchiver: true
-      parameters:
-        barmanObjectName: master-db-store-v2  # archive to new path post-recovery
+  # WAL archiving disabled 2026-12-11: the barman-cloud plugin entry is removed
+  # (isWALArchiver: false did not stop archiving). To re-enable, restore:
+  #   plugins:
+  #     - name: barman-cloud.cloudnative-pg.io
+  #       isWALArchiver: true
+  #       parameters:
+  #         barmanObjectName: master-db-store-v2
 
 ---
 apiVersion: barmancloud.cnpg.io/v1
@@ -122,6 +124,7 @@ metadata:
   namespace: database
 spec:
   schedule: "0 50 1 * * *"
+  suspend: true  # daily backups disabled (2026-12-11), along with WAL archiving
   backupOwnerReference: self
   cluster:
     name: master-db

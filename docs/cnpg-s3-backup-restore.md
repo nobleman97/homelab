@@ -1,5 +1,7 @@
 # CNPG PostgreSQL Backup & Restore with S3
 
+> **WAL archiving and daily backups disabled 2026-12-11.** The barman-cloud `plugins:` entry was removed from `master-db` (setting `isWALArchiver: false` alone did not stop archiving) and `ScheduledBackup/master-db-daily` is suspended. Existing S3 data is untouched. This runbook describes the setup as it was; to restore it, re-add the `plugins:` block from `k8s/manifest/cnpg/cluster.yaml` (restarts the pod), then remove `suspend` from the ScheduledBackup.
+
 ## The Problem
 
 You have a PostgreSQL database running in Kubernetes via CloudNativePG (CNPG). It holds live application data. Right now, if the PVC is deleted, the node dies permanently, or you fat-finger a `kubectl delete cluster`, your data is gone.
