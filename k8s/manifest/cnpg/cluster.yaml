@@ -42,7 +42,7 @@ spec:
           barmanObjectName: master-db-store  # restore from this backup
 
   storage:
-    size: 20Gi
+    size: 7Gi
     storageClass: longhorn-retain
 
   # Applies to the `postgres` container only; the barman-cloud sidecar is

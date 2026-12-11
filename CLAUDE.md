@@ -178,7 +178,7 @@ Longhorn requires `open-iscsi` + `iscsid` on every node (handled by the Ansible 
 
 `k8s/manifest/cnpg/cluster.yaml` defines:
 
-- **Cluster** `master-db` in namespace `database` — 1 instance, 20Gi on `longhorn-retain`, requests 200m/640Mi; prefers to avoid `k3s-worker-2` (see `docs/worker-2-nic-failure.md`)
+- **Cluster** `master-db` in namespace `database` — 1 instance, 7Gi on `longhorn-retain` (shrunk from 20Gi 2026-12-11 by copying to a new PV), requests 200m/640Mi; prefers to avoid `k3s-worker-2` (see `docs/worker-2-nic-failure.md`)
 - **Bootstrap**: recovers from `master-db-backup` → ObjectStore `master-db-store` (S3: `s3://objectstore-199174511003-us-east-1-an`)
 - **WAL archiving: DISABLED 2026-12-11.** The `plugins:` entry (barman-cloud) is removed from the Cluster, so no WAL is shipped to S3 and the sidecar is gone (`isWALArchiver: false` alone did *not* stop archiving; the entry had to be removed). No PITR past the last archive (~14:10 UTC 2026-12-11). To re-enable, restore the commented `plugins:` block in `cluster.yaml` (`isWALArchiver: true`, `master-db-store-v2`); it restarts the pod.
 - **ScheduledBackup** `master-db-daily`: **suspended** (`suspend: true`, 2026-12-11; was daily `01:50` UTC). Existing backups in S3 are untouched. Remove `suspend` only after re-enabling archiving, since base backups need WAL archiving.
