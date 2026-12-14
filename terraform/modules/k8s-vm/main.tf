@@ -11,7 +11,7 @@ resource "proxmox_vm_qemu" "vm" {
 
   memory  = var.memory
   balloon = 0
-  automatic_reboot   = false
+  automatic_reboot   = true
   machine            = "q35"
   start_at_node_boot = var.start_at_node_boot
   tags               = length(var.tags) > 0 ? join(";", var.tags) : null
