@@ -23,9 +23,6 @@ spec:
       labels:
         app: jellyfin
     spec:
-      # Pinned to k3s-worker-3: rebalancing off worker-1/2, which were near full on memory requests (2026-11-22).
-      nodeSelector:
-        kubernetes.io/hostname: k3s-worker-3
       # No iGPU passthrough yet. For hardware transcoding, add /dev/dri (see the commented volume below).
       securityContext:
         runAsUser: 1000

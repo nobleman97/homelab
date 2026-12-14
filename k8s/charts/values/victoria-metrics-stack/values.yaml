@@ -32,7 +32,7 @@ vmsingle:
       storageClassName: longhorn-retain
       resources:
         requests:
-          storage: 20Gi
+          storage: 10Gi
     affinity: *monitoring_affinity
 
 vmagent:

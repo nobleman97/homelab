@@ -40,14 +40,17 @@ The token ID is `terraform-prov@pve!terraform` (set in `providers.tf`).
 
 | tfvars key | VM name | Proxmox host | IP | k3s node | Specs |
 |---|---|---|---|---|---|
-| `control_plane` | k8s-control-plane-01 | `proxmox` | 192.168.100.25 | k3s-server | 4 cores, 6 GB RAM, 40 GB disk |
-| `worker_node` | k8s-worker-node-01 | `proxmox` | 192.168.100.26 | k3s-worker-1 | 3 cores, 6 GB RAM, 60 GB disk |
-| `worker_node_2` | k8s-worker-node-02 | `david` | 192.168.100.27 | k3s-worker-2 | 3 cores, 6 GB RAM, 90 GB disk |
-| `worker_node_3` | k8s-worker-node-03 | `david` | 192.168.100.28 | k3s-worker-3 | 3 cores, 6 GB RAM, 90 GB disk |
+| `control_plane` | k8s-control-plane-01 | `david` | 192.168.100.25 | k3s-server | 4 cores, 4 GB RAM, 25 GB disk |
+| `worker_node` | k8s-worker-node-01 | `proxmox` | 192.168.100.26 | k3s-worker-1 | 3 cores, 7 GB RAM, 90 GB disk |
+| `worker_node_2` | k8s-worker-node-02 | `david` | 192.168.100.27 | k3s-worker-2 | 3 cores, 7 GB RAM, 90 GB disk |
+
+`worker_node_3` (VM 101) is commented out in `terraform.tfvars`: worker-3 left the cluster on 2026-12-12 and the VM was later deleted outside Terraform; its state entry was removed 2026-12-14. The control plane is on a 25 GB disk (rebuilt that way 2026-12-11), and the provider cannot read create-time attributes back, so the module pins `ignore_changes = [clone, full_clone, tpm_state]` — **never apply a plan containing `must be replaced` for these VMs** (see `docs/terraform-drift-fix-2026-12-14.md`).
 
 All VMs clone from Debian 12 templates (`debian-12-template-server` / `-worker`), use cloud-init (`ciuser: debian`, SSH key at `~/.ssh/lab.pub`), and connect to bridge `vmbr0`. DNS is 192.168.100.30, gateway is 192.168.100.1. Proxmox tags (`k8s_nodes`, `k8s_control_plane`, `k8s_workers`) feed the Ansible dynamic inventory.
 
-The cluster runs **k3s** (v1.36.5+k3s1). `k3s-server` is cordoned and tainted `reserved=true:PreferNoSchedule`; `k3s-worker-2` is labelled `use=monitoring`.
+> **Recovery (2026-12-11 control-plane loss).** The control plane VM lost its disk and the cluster was rebuilt. ArgoCD is still not installed; monitoring runs via plain Helm (not ArgoCD). **Jellyfin, Sonarr, Radarr, Prowlarr and qBittorrent are back with their rescued data**, and Grafana history was restored. The old VMSingle/VictoriaLogs data was not rescued. Longhorn now runs **one replica per volume** (no redundancy). **`k3s-worker-3` was removed from the cluster on 2026-12-12** (VM 101 later deleted outside Terraform; `kubectl get nodes` shows three nodes). Status, volume→PVC mapping and next steps: `docs/control-plane-loss-2026-12-11.md`. Statements below describe the pre-incident design unless marked otherwise.
+
+The cluster runs **k3s** (now v1.37.3+k3s1, rebuilt 2026-12-11; was v1.36.5+k3s1). The control plane node is named `k8s-control-plane-01` (not `k3s-server`); the old `k3s-server` cordon + taint `reserved=true:PreferNoSchedule` was re-applied 2026-12-12 (cordon + taint), and `k3s-worker-2` has `use=monitoring` again. Before the incident `k3s-server` was cordoned and tainted `reserved=true:PreferNoSchedule`; `k3s-worker-2` is labelled `use=monitoring`.
 
 ## Ansible
 
@@ -155,11 +158,11 @@ ArgoCD and Grafana log in via Authentik OIDC (Grafana: `grafana-admins` → Admi
 
 ### Monitoring & Logging
 
-- **Metrics**: `victoria-metrics-k8s-stack` (VMSingle, VMAgent, VMAlert, Alertmanager, Grafana, kube-state-metrics, node-exporter) in ns `monitoring`. VMSingle: 15d retention, 20Gi on `longhorn-retain`. Pods prefer nodes labelled `use=monitoring`.
+- **Metrics**: `victoria-metrics-k8s-stack` (VMSingle, VMAgent, VMAlert, Alertmanager, Grafana, kube-state-metrics, node-exporter) in ns `monitoring`. VMSingle: 15d retention, 10Gi on `longhorn-retain` (shrunk from 20Gi on 2026-12-13 by copying into a new PV; the CR is a `VMSingle` owned by the victoria-metrics operator, so scale/reconfigure it via the CR, not the Deployment). Pods prefer nodes labelled `use=monitoring`.
 - **Query endpoint**: `svc/vmsingle-monitoring-victoria-metrics-k8s-stack` port **8428** in ns `monitoring` (e.g. `kubectl -n monitoring port-forward svc/vmsingle-monitoring-victoria-metrics-k8s-stack 8428`).
 - **Double-counting caveat**: since commit a79dbc0 the kubelet `/metrics/resource` scrape is disabled because it duplicated cadvisor container metrics (every `sum()` read 2x). Data before 2026-11-22 ~18:37 UTC is still doubled — filter `metrics_path="/metrics/cadvisor"` for historical queries.
 - **Series drop list**: vmagent `inlineRelabelConfig` in the stack values drops series no VMRule or dashboard ConfigMap uses (~128k → ~49k active series, 2026-12-07). If a Grafana panel goes empty, check that list first. `kubeScheduler`/`kubeControllerManager`/`kubeEtcd` are disabled: k3s has no separate targets for them (and uses kine, not etcd), so they only produced false `*Down` alerts.
-- **Logs**: `fluent-bit` DaemonSet tails container logs and ships them over HTTP to `victoria-logs-victoria-logs-single-server.monitoring:9428` (7d retention, 3Gi on `longhorn-retain`). Logs are queried through Grafana's VictoriaLogs datasource.
+- **Logs**: `fluent-bit` DaemonSet tails container logs and ships them over HTTP to `victoria-logs-victoria-logs-single-server.monitoring:9428` (7d retention, 3Gi on `longhorn-retain`). Logs are queried through Grafana's VictoriaLogs datasource. **Logging is fully stopped as of 2026-12-13**: VictoriaLogs is scaled to 0 (3Gi volume detached, nothing stored) and `fluent-bit` is suspended by patching an unsatisfiable `nodeSelector` (`fluentbit-suspended=true` → `0/0` pods), since `kubectl scale` does not work on a DaemonSet. Restore with `kubectl -n monitoring patch ds fluent-bit --type=json -p '[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]'` plus scaling the StatefulSet back to 1.
 - Alertmanager config comes from the `alertmanager-config` secret; extra routes in `k8s/manifest/monitoring/alertmanager-routes.yaml`.
 
 ### Storage
@@ -171,14 +174,16 @@ Two Longhorn StorageClasses in `k8s/manifest/storage-classes.yaml`:
 | `longhorn-delete` | Delete | Ephemeral / dev workloads |
 | `longhorn-retain` | Retain | Stateful / production data |
 
-Both use 2 replicas, `WaitForFirstConsumer`, and ext4.  
+Both use **1 replica** (changed from 2 on 2026-12-12 to conserve disk; no redundancy), `WaitForFirstConsumer`, and ext4.  
 Longhorn requires `open-iscsi` + `iscsid` on every node (handled by the Ansible playbook).
 
 ### Database (CloudNativePG)
 
+> **Rebuilt 2026-12-12.** The live `master-db` comes from `k8s/manifest/cnpg/cluster-initdb.yaml` (fresh initdb, DB/owner `authentik`, PG 18.6, 7Gi `longhorn-retain`), restored from a `pg_dump` rescued off the old Longhorn replica. The CNPG operator is installed **without** cert-manager and **without** the barman-cloud plugin, so there is no WAL archiving and no scheduled backup. **Do not apply `cluster.yaml` below** (it needs barman/S3 and would try to bootstrap from the S3 backup, which is older than the rescued data). The text below is the old design.
+
 `k8s/manifest/cnpg/cluster.yaml` defines:
 
-- **Cluster** `master-db` in namespace `database` — 1 instance, 7Gi on `longhorn-retain` (shrunk from 20Gi 2026-12-11 by copying to a new PV), requests 200m/640Mi; prefers to avoid `k3s-worker-2` (see `docs/worker-2-nic-failure.md`)
+- **Cluster** `master-db` in namespace `database` — 1 instance, 7Gi on `longhorn-retain` (shrunk from 20Gi 2026-12-11 by copying to a new PV), requests 200m/640Mi. Moved to `k3s-worker-2` on 2026-12-13 (pod + Longhorn replica rebuild); the affinity preference now targets `k3s-worker-2` instead of the pre-incident "avoid worker-2" rule from `docs/worker-2-nic-failure.md`
 - **Bootstrap**: recovers from `master-db-backup` → ObjectStore `master-db-store` (S3: `s3://objectstore-199174511003-us-east-1-an`)
 - **WAL archiving: DISABLED 2026-12-11.** The `plugins:` entry (barman-cloud) is removed from the Cluster, so no WAL is shipped to S3 and the sidecar is gone (`isWALArchiver: false` alone did *not* stop archiving; the entry had to be removed). No PITR past the last archive (~14:10 UTC 2026-12-11). To re-enable, restore the commented `plugins:` block in `cluster.yaml` (`isWALArchiver: true`, `master-db-store-v2`); it restarts the pod.
 - **ScheduledBackup** `master-db-daily`: **suspended** (`suspend: true`, 2026-12-11; was daily `01:50` UTC). Existing backups in S3 are untouched. Remove `suspend` only after re-enabling archiving, since base backups need WAL archiving.
@@ -189,7 +194,7 @@ The CNPG operator and barman-cloud plugin (ns `cnpg-system`) must be installed b
 
 ### Authentik
 
-Release `authentik` in ns `apps` (revision 2). Runs `AUTHENTIK_WEB__WORKERS=1`; requests only, no limits: server 75m/768Mi, worker 50m/640Mi. Measured usage was ~1Gi for the server with 2 gunicorn workers and ~600Mi for the worker. Past restarts were caused by `master-db` outages, not OOM.
+Release `authentik` in ns `apps` (revision 1 after the 2026-12-12 rebuild; new `AUTHENTIK_SECRET_KEY`, restored DB). Runs `AUTHENTIK_WEB__WORKERS=1`; requests only, no limits: server 75m/768Mi, worker 50m/640Mi. Measured usage was ~1Gi for the server with 2 gunicorn workers and ~600Mi for the worker. Past restarts were caused by `master-db` outages, not OOM.
 
 ### Sensitive files
 

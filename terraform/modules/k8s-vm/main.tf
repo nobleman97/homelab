@@ -3,11 +3,16 @@ resource "proxmox_vm_qemu" "vm" {
   target_node = var.target_node
   clone       = var.clone
 
-  cores   = var.cores
-  sockets = 1
+  cpu {
+    cores   = var.cores
+    sockets = 1
+    type    = "host"
+  }
+
   memory  = var.memory
   balloon = 0
-  machine = "q35"
+  automatic_reboot   = false
+  machine            = "q35"
   start_at_node_boot = var.start_at_node_boot
   tags               = length(var.tags) > 0 ? join(";", var.tags) : null
 
@@ -41,13 +46,19 @@ resource "proxmox_vm_qemu" "vm" {
     bridge = "vmbr0"
   }
 
-  agent  = 1
+  agent = 1
   # onboot = true
-  boot   = "order=scsi1"
+  boot = "order=scsi1"
+
+  define_connection_info = false
 
   tpm_state {
     storage = "local-lvm"
     version = "v2.0"
+  }
+
+  lifecycle {
+    ignore_changes = [clone, full_clone, tpm_state]
   }
 
   ciuser     = "debian"

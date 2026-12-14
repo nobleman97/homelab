@@ -1,0 +1,35 @@
+# Rebuilt master-db (2026-12-12), after the control plane was lost.
+# Fresh initdb, NO barman-cloud plugin, NO S3 recovery, WAL archiving off.
+# Data is restored by hand with pg_restore from the rescued `authentik.dump`
+# (see the Obsidian note "Control Plane Loss - Recovery Steps").
+# The old cluster.yaml (S3 recovery + barman ObjectStores) is left untouched.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: master-db
+  namespace: database
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18   # dump came from PG 18.6
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values: [k3s-worker-2]   # moved off worker-1 on 2026-12-13
+  bootstrap:
+    initdb:
+      database: authentik
+      owner: authentik
+      secret:
+        name: authentik-db-creds   # basic-auth secret, created by hand (not in git)
+  storage:
+    size: 7Gi
+    storageClass: longhorn-retain
+  resources:
+    requests:
+      cpu: 200m
+      memory: 640Mi
