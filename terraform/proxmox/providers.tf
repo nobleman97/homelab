@@ -22,7 +22,7 @@ terraform {
 }
 
 provider "proxmox" {
-  pm_api_url          = "https://192.168.100.20:8006/api2/json"
+  pm_api_url          = "https://192.168.100.21:8006/api2/json"
   pm_debug            = true
   pm_tls_insecure     = true
   pm_api_token_id     = "terraform-prov@pve!terraform"
